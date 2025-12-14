@@ -1,775 +1,729 @@
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-
-/// ----------------------------
-/// Types
-/// ----------------------------
+import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 typedef WidgetBuilderFn = Widget Function(Map<String, dynamic> json);
 
-/// ----------------------------
-/// Public API
-/// ----------------------------
+/// ============================
+/// Entry
+/// ============================
 
-Widget buildWidget(Map<String, dynamic>? json) {
-  if (json == null) return const SizedBox.shrink();
+Widget buildWidget(dynamic json) {
+  if (json is! Map<String, dynamic>) {
+    return const SizedBox.shrink();
+  }
 
   final type = json['type'];
-  final builder = widgetRegistry[type];
+  if (type is! String) {
+    return _error('Missing widget type');
+  }
 
+  final builder = widgetRegistry[type];
   if (builder == null) {
-    return _unsupported(type);
+    return _error('Unsupported widget: $type');
   }
 
   return builder(json);
 }
 
-List<Widget> buildChildren(dynamic children) {
-  if (children == null || children is! List) return const [];
-  return children.whereType<Map<String, dynamic>>().map(buildWidget).toList();
+List<Widget> buildChildren(dynamic value) {
+  if (value is! List) return const [];
+  return value.whereType<Map<String, dynamic>>().map(buildWidget).toList();
 }
 
-/// ----------------------------
-/// Widget Registry
-/// ----------------------------
+List<Widget> buildChildrenWithGap(dynamic value, double gap,
+    {bool horizontal = true}) {
+  final children = buildChildren(value);
+  if (children.isEmpty || gap == 0) return children;
+
+  final withGaps = <Widget>[];
+  for (int i = 0; i < children.length; i++) {
+    withGaps.add(children[i]);
+    if (i < children.length - 1) {
+      withGaps.add(
+        horizontal ? SizedBox(width: gap) : SizedBox(height: gap),
+      );
+    }
+  }
+  return withGaps;
+}
+
+/// ============================
+/// Registry
+/// ============================
 
 final Map<String, WidgetBuilderFn> widgetRegistry = {
-  // -------- Layout --------
-  "Column": (json) {
-    return Column(
-      crossAxisAlignment: _crossAxis(json["crossAxisAlignment"]),
-      mainAxisAlignment: _mainAxis(json["mainAxisAlignment"]),
-      children: _withSpacing(
-        buildChildren(json["children"]),
-        json["spacing"],
-        isRow: false,
-      ),
-    );
-  },
-
-  "Row": (json) {
-    return Row(
-      crossAxisAlignment: _crossAxis(json["crossAxisAlignment"]),
-      mainAxisAlignment: _mainAxis(json["mainAxisAlignment"]),
-      children: _withSpacing(
-        buildChildren(json["children"]),
-        json["spacing"],
-        isRow: true,
-      ),
-    );
-  },
-
-  "Stack": (json) {
-    return Stack(
-      alignment: _alignment(json["alignment"]),
-      children: buildChildren(json["children"]),
-    );
-  },
-
-  "Padding": (json) {
-    return Padding(
-      padding: _edgeInsets(json["padding"]),
-      child: buildWidget(json["child"]),
-    );
-  },
-
-  "Center": (json) {
-    return Center(child: buildWidget(json["child"]));
-  },
-
-  "SizedBox": (json) {
-    return SizedBox(
-      width: _toDouble(json["width"]),
-      height: _toDouble(json["height"]),
-      child: buildWidget(json["child"]),
-    );
-  },
-
-  "Expanded": (json) {
-    return Expanded(flex: json["flex"] ?? 1, child: buildWidget(json["child"]));
-  },
-
-  "Spacer": (json) {
-    return Spacer(flex: json["flex"] ?? 1);
-  },
-
-  // -------- Surfaces --------
-  "Container": (json) {
-    return Container(
-      padding: _edgeInsets(json["padding"]),
-      margin: _edgeInsets(json["margin"]),
-      width: _toDouble(json["width"]),
-      height: _toDouble(json["height"]),
-      decoration: BoxDecoration(
-        color: _color(json["background"]),
-        borderRadius: _radius(json["radius"]),
-        border:
-            json["borderColor"] != null
-                ? Border.all(color: _color(json["borderColor"])!)
-                : null,
-        boxShadow: json["shadow"] == true ? _softShadow() : null,
-        gradient: _gradient(json["gradient"]),
-      ),
-      child: buildWidget(json["child"]),
-    );
-  },
-
-  "Card": (json) {
-    return Container(
-      padding: _edgeInsets(json["padding"]) ?? const EdgeInsets.all(16),
-      margin: _edgeInsets(json["margin"]),
-      decoration: BoxDecoration(
-        color: _color(json["background"]) ?? Colors.white,
-        borderRadius: _radius(json["radius"]) ?? BorderRadius.circular(20),
-        boxShadow: _softShadow(),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: buildChildren(json["children"]),
-      ),
-    );
-  },
-
-  // -------- Content --------
-  "Text": (json) {
-    return Text(
-      json["value"] ?? "",
-      textAlign: _textAlign(json["align"]),
-      style: TextStyle(
-        fontSize: _toDouble(json["fontSize"]) ?? 16,
-        fontWeight: _fontWeight(json["fontWeight"]),
-        color: _color(json["color"]),
-        height: _toDouble(json["lineHeight"]),
-      ),
-    );
-  },
-
-  "Image": (json) {
-    return Image.network(
-      json["src"],
-      width: _toDouble(json["width"]),
-      height: _toDouble(json["height"]),
-      fit: _boxFit(json["fit"]),
-    );
-  },
-
-  "Icon": (json) {
-    return Icon(
-      _icon(json["name"]),
-      size: _toDouble(json["size"]),
-      color: _color(json["color"]),
-    );
-  },
-
-  "Avatar": (json) {
-    final size = _toDouble(json["size"]) ?? 40;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: _color(json["background"]) ?? Colors.grey.shade300,
-        shape: BoxShape.circle,
-      ),
-      child: Center(
-        child: Icon(_icon(json["icon"]), size: size * 0.5, color: Colors.white),
-      ),
-    );
-  },
-
-  // -------- Interaction --------
-  "Button": (json) {
-    return ElevatedButton(
-      onPressed: () {
-        // action wiring later
-      },
-      style: ElevatedButton.styleFrom(
-        backgroundColor: _color(json["background"]),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        shape: const StadiumBorder(),
-        elevation: 0,
-      ),
-      child: Text(json["label"] ?? ""),
-    );
-  },
-
-  "IconButton": (json) {
-    return IconButton(icon: Icon(_icon(json["icon"])), onPressed: () {});
-  },
-
-  // -------- App Structure --------
-  "Scaffold": (json) {
-    return Scaffold(
-      backgroundColor: _color(json["background"]),
-      appBar:
-          json["appBar"] != null
-              ? AppBar(
-                title: buildWidget(json["appBar"]["title"]),
-                backgroundColor: _color(json["appBar"]["background"]),
-                elevation: 0,
-              )
-              : null,
-      body: buildWidget(json["body"]),
-    );
-  },
-
-  // -------- V2 Widgets: Glass & Modern --------
-  "GlassCard": (json) {
-    return ClipRRect(
-      borderRadius: _radius(json["radius"]) ?? BorderRadius.circular(24),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(
-          sigmaX: _toDouble(json["blur"]) ?? 16,
-          sigmaY: _toDouble(json["blur"]) ?? 16,
-        ),
-        child: Container(
-          padding: _edgeInsets(json["padding"]) ?? const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: _gradient(json["gradient"]) ??
-                LinearGradient(
-                  colors: [
-                    Colors.white.withValues(alpha: _toDouble(json["opacity"]) ?? 0.6),
-                    Colors.white.withValues(alpha: (_toDouble(json["opacity"]) ?? 0.6) * 0.8),
-                  ],
-                ),
-            borderRadius: _radius(json["radius"]) ?? BorderRadius.circular(24),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.2),
-              width: 1.5,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: buildChildren(json["children"]),
-          ),
-        ),
-      ),
-    );
-  },
-
-  "ProgressRing": (json) {
-    final value = _toDouble(json["value"]) ?? 0.0;
-    final size = _toDouble(json["size"]) ?? 120;
-    final thickness = _toDouble(json["thickness"]) ?? 10;
-    final bgColor = _color(json["backgroundColor"]) ?? const Color(0xFFE5E7EB);
-    final fgColor = _color(json["foregroundColor"]) ?? const Color(0xFF2ED3A6);
-    final label = json["label"];
-
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CustomPaint(
-            size: Size(size, size),
-            painter: _ProgressRingPainter(
-              value: value.clamp(0.0, 1.0),
-              backgroundColor: bgColor,
-              foregroundColor: fgColor,
-              thickness: thickness,
-            ),
-          ),
-          if (label != null)
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  "${(value * 100).toInt()}%",
-                  style: TextStyle(
-                    fontSize: size * 0.15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: size * 0.08,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-              ],
-            ),
-        ],
-      ),
-    );
-  },
-
-  "StatCard": (json) {
-    final trendDirection = json["trendDirection"];
-    final accentColor = _color(json["accentColor"]) ?? const Color(0xFF2ED3A6);
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: _softShadow(),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              if (json["icon"] != null)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(_icon(json["icon"]), color: accentColor, size: 20),
-                ),
-              const Spacer(),
-              if (json["trend"] != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: trendDirection == "up"
-                        ? Colors.green.shade50
-                        : Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        trendDirection == "up"
-                            ? Icons.arrow_upward
-                            : Icons.arrow_downward,
-                        size: 12,
-                        color: trendDirection == "up" ? Colors.green : Colors.red,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        json["trend"],
-                        style: TextStyle(
-                          color: trendDirection == "up" ? Colors.green : Colors.red,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            json["title"] ?? "",
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey.shade600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            json["value"] ?? "",
-            style: const TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  },
-
-  "LineChart": (json) {
-    final values = (json["values"] as List?)?.map((v) => (v as num).toDouble()).toList() ?? [];
-    final height = _toDouble(json["height"]) ?? 160;
-    final strokeColor = _color(json["strokeColor"]) ?? const Color(0xFF2ED3A6);
-    final fillGradient = json["fillGradient"];
-    final smooth = json["smooth"] ?? true;
-
-    return SizedBox(
-      height: height,
-      child: CustomPaint(
-        painter: _LineChartPainter(
-          values: values,
-          strokeColor: strokeColor,
-          fillColors: fillGradient != null
-              ? (fillGradient as List).map((c) => _color(c)).whereType<Color>().toList()
-              : [strokeColor.withValues(alpha: 0.2), strokeColor.withValues(alpha: 0.0)],
-          smooth: smooth,
-        ),
-        child: Container(),
-      ),
-    );
-  },
-
-  "BarChart": (json) {
-    final values = (json["values"] as List?)?.map((v) => (v as num).toDouble()).toList() ?? [];
-    final height = _toDouble(json["height"]) ?? 140;
-    final barColor = _color(json["barColor"]) ?? const Color(0xFF6366F1);
-    final cornerRadius = _toDouble(json["cornerRadius"]) ?? 6;
-
-    return SizedBox(
-      height: height,
-      child: CustomPaint(
-        painter: _BarChartPainter(
-          values: values,
-          barColor: barColor,
-          cornerRadius: cornerRadius,
-        ),
-        child: Container(),
-      ),
-    );
-  },
-
-  "SegmentedProgress": (json) {
-    final segments = json["segments"] ?? 5;
-    final current = json["current"] ?? 0;
-    final activeColor = _color(json["activeColor"]) ?? const Color(0xFF2ED3A6);
-    final inactiveColor = _color(json["inactiveColor"]) ?? const Color(0xFFE5E7EB);
-
-    return Row(
-      children: List.generate(segments, (index) {
-        return Expanded(
-          child: Container(
-            height: 4,
-            margin: EdgeInsets.only(right: index < segments - 1 ? 8 : 0),
-            decoration: BoxDecoration(
-              color: index < current ? activeColor : inactiveColor,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-        );
-      }),
-    );
-  },
+  'App': buildApp,
+  'Screen': buildScreen,
+  'Section': buildSection,
+  'Column': buildColumn,
+  'Row': buildRow,
+  'Stack': buildStack,
+  'Positioned': buildPositioned,
+  'Container': buildContainer,
+  'Card': buildCard,
+  'Metric': buildMetric,
+  'Text': buildText,
+  'Image': buildImage,
+  'Icon': buildIcon,
+  'SvgIcon': buildSvgIcon,
+  'Spacer': buildSpacer,
+  'PrimaryButton': buildPrimaryButton,
+  'TextButton': buildTextButton,
+  'ProgressRing': buildProgressRing,
 };
 
-/// ----------------------------
-/// Helpers
-/// ----------------------------
+/// ============================
+/// Root Widgets
+/// ============================
 
-Widget _unsupported(String? type) {
-  return Container(
-    padding: const EdgeInsets.all(12),
-    color: Colors.red.shade100,
-    child: Text("Unsupported widget: $type"),
+Widget buildApp(Map<String, dynamic> json) {
+  return MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      fontFamily: json['fontFamily'], // Global font support
+      scaffoldBackgroundColor: _color(json['background']) ?? Colors.white,
+    ),
+    home: buildWidget(json['screen']),
   );
 }
 
-List<Widget> _withSpacing(
-  List<Widget> children,
-  dynamic spacing, {
-  required bool isRow,
-}) {
-  final gap = _toDouble(spacing) ?? 0;
-  if (gap == 0 || children.isEmpty) return children;
+Widget buildScreen(Map<String, dynamic> json) {
+  Widget body;
 
-  final spaced = <Widget>[];
-  for (var i = 0; i < children.length; i++) {
-    spaced.add(children[i]);
-    if (i < children.length - 1) {
-      spaced.add(SizedBox(width: isRow ? gap : 0, height: isRow ? 0 : gap));
-    }
-  }
-  return spaced;
-}
-
-EdgeInsets _edgeInsets(dynamic value) {
-  if (value == null) return EdgeInsets.zero;
-  if (value is num) return EdgeInsets.all(value.toDouble());
-  if (value is List && value.length == 4) {
-    return EdgeInsets.fromLTRB(
-      value[0].toDouble(),
-      value[1].toDouble(),
-      value[2].toDouble(),
-      value[3].toDouble(),
+  // Check if stack layout is requested
+  if (json['layout'] == 'stack') {
+    // Stack layout - no scrolling, no safe area, no padding
+    body = Stack(
+      fit: StackFit.expand,
+      children: buildChildren(json['children']),
+    );
+  } else {
+    // Default: Column layout with scroll and safe area
+    body = SafeArea(
+      child: SingleChildScrollView(
+        padding: _edgeInsets(json['padding']) ?? const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment:
+              _alignment(json['alignment']) ?? CrossAxisAlignment.start,
+          children: buildChildren(json['children']),
+        ),
+      ),
     );
   }
-  return EdgeInsets.zero;
+
+  // Support for Background Image
+  if (json['backgroundImage'] != null) {
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.network(
+            json['backgroundImage'],
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) {
+              return Container(
+                color: Colors.grey[300],
+                child: const Center(
+                  child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
+                ),
+              );
+            },
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return Container(
+                color: Colors.grey[200],
+                child: const Center(child: CircularProgressIndicator()),
+              );
+            },
+          ),
+          // Gradient overlay for readability
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.1),
+                  Colors.black.withValues(alpha: 0.6),
+                ],
+              ),
+            ),
+          ),
+          body,
+        ],
+      ),
+    );
+  }
+
+  return Scaffold(
+    backgroundColor: _color(json['background']) ?? const Color(0xFFF6F7FB),
+    body: body,
+  );
 }
 
-BorderRadius? _radius(dynamic value) {
-  if (value is num) {
-    return BorderRadius.circular(value.toDouble());
-  }
-  return null;
+/// ============================
+/// Layout Primitives
+/// ============================
+
+Widget buildSection(Map<String, dynamic> json) {
+  return Padding(
+    padding: EdgeInsets.only(bottom: (json['bottom'] ?? 28).toDouble()),
+    child: Column(
+      crossAxisAlignment:
+          _alignment(json['alignment']) ?? CrossAxisAlignment.start,
+      children: buildChildren(json['children']),
+    ),
+  );
 }
+
+// NEW: Supports side-by-side layouts
+Widget buildRow(Map<String, dynamic> json) {
+  final gap = (json['gap'] as num?)?.toDouble() ?? 0;
+  return Padding(
+    padding: EdgeInsets.only(bottom: (json['bottom'] ?? 0).toDouble()),
+    child: Row(
+      mainAxisAlignment:
+          _mainAlignment(json['mainAlignment']) ?? MainAxisAlignment.start,
+      crossAxisAlignment:
+          _alignment(json['crossAlignment']) ?? CrossAxisAlignment.center,
+      children: gap > 0
+          ? buildChildrenWithGap(json['children'], gap, horizontal: true)
+          : buildChildren(json['children']),
+    ),
+  );
+}
+
+Widget buildCard(Map<String, dynamic> json) {
+  return Container(
+    margin: const EdgeInsets.only(bottom: 16),
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: _color(json['background']) ?? Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      border:
+          json['border'] != null
+              ? Border.all(color: _color(json['border'])!, width: 1)
+              : null,
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.06),
+          blurRadius: 24,
+          offset: const Offset(0, 12),
+        ),
+      ],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: buildChildren(json['children']),
+    ),
+  );
+}
+
+/// ============================
+/// Content Widgets
+/// ============================
+
+Widget buildText(Map<String, dynamic> json) {
+  final variant = json['variant'] ?? 'body';
+  final color = _color(json['color']);
+
+  TextStyle style;
+  switch (variant) {
+    case 'display': // New huge variant
+      style = const TextStyle(fontSize: 48, fontWeight: FontWeight.bold);
+      break;
+    case 'title':
+      style = const TextStyle(fontSize: 28, fontWeight: FontWeight.w700);
+      break;
+    case 'subtitle':
+      style = const TextStyle(fontSize: 18, fontWeight: FontWeight.w600);
+      break;
+    case 'caption':
+      style = const TextStyle(fontSize: 13, fontWeight: FontWeight.w500);
+      break;
+    default:
+      style = const TextStyle(fontSize: 16, height: 1.5);
+  }
+
+  // Allow explicit overrides
+  if (json['fontSize'] != null) {
+    style = style.copyWith(fontSize: (json['fontSize'] as num).toDouble());
+  }
+  if (json['fontWeight'] != null) {
+    style = style.copyWith(fontWeight: _fontWeight(json['fontWeight']));
+  }
+
+  // Apply Google Fonts if fontFamily is specified
+  if (json['fontFamily'] != null) {
+    final fontFamily = json['fontFamily'] as String;
+    try {
+      // Try to load Google Font
+      // Convert to proper format: "Playfair Display" stays as is
+      style = GoogleFonts.getFont(fontFamily, textStyle: style);
+    } catch (e) {
+      // Fallback to system font if Google Font fails
+      style = style.copyWith(
+        fontFamily: fontFamily,
+        fontFamilyFallback: const ['Georgia', 'serif'],
+      );
+    }
+  }
+
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      json['value'] ?? '',
+      textAlign: _textAlign(json['textAlign']),
+      style: style.copyWith(color: color ?? style.color),
+    ),
+  );
+}
+
+// NEW: Image Widget
+Widget buildImage(Map<String, dynamic> json) {
+  return Container(
+    margin: const EdgeInsets.only(bottom: 16),
+    height: (json['height'] as num?)?.toDouble(),
+    width: (json['width'] as num?)?.toDouble() ?? double.infinity,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular((json['radius'] ?? 0).toDouble()),
+      child: Image.network(
+        json['url'] ?? '',
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return Container(
+            color: Colors.grey[200],
+            child: const Center(
+              child: Icon(Icons.broken_image, color: Colors.grey),
+            ),
+          );
+        },
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return Container(
+            color: Colors.grey[100],
+            child: const Center(child: CircularProgressIndicator()),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+Widget buildMetric(Map<String, dynamic> json) {
+  return Row(
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              json['label'] ?? '',
+              style: TextStyle(
+                fontSize: 12,
+                color: _color(json['labelColor']) ?? Colors.black54,
+                letterSpacing: 1.0,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              json['value'] ?? '',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: _color(json['valueColor']) ?? Colors.black,
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (json['progress'] != null)
+        ProgressRing(value: (json['progress'] as num).toDouble()),
+    ],
+  );
+}
+
+Widget buildPrimaryButton(Map<String, dynamic> json) {
+  // Create text style
+  TextStyle textStyle = TextStyle(
+    fontSize: (json['fontSize'] as num?)?.toDouble() ?? 16,
+    fontWeight: _fontWeight(json['fontWeight'] ?? 600),
+    color: _color(json['labelColor']) ?? Colors.white,
+  );
+
+  // Apply Google Fonts if fontFamily is specified
+  if (json['fontFamily'] != null) {
+    final fontFamily = json['fontFamily'] as String;
+    try {
+      textStyle = GoogleFonts.getFont(fontFamily, textStyle: textStyle);
+    } catch (e) {
+      textStyle = textStyle.copyWith(
+        fontFamily: fontFamily,
+        fontFamilyFallback: const ['Georgia', 'serif'],
+      );
+    }
+  }
+
+  final button = ElevatedButton(
+    style: ElevatedButton.styleFrom(
+      padding:
+          _edgeInsets(json['padding']) ??
+          const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+      backgroundColor:
+          _color(json['background']) ??
+          _color(json['color']) ??
+          const Color(0xFF5B6CFF),
+      foregroundColor: _color(json['labelColor']) ?? Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(
+          (json['radius'] as num?)?.toDouble() ?? 30,
+        ),
+      ),
+      elevation: 0,
+    ),
+    onPressed: () {},
+    child: Text(json['label'] ?? 'Continue', style: textStyle),
+  );
+
+  // If expanded is true (default), take full width
+  if (json['expanded'] != false) {
+    return SizedBox(width: double.infinity, child: button);
+  }
+
+  return button;
+}
+
+Widget buildSpacer(Map<String, dynamic> json) {
+  final size = (json['size'] ?? 16).toDouble();
+  // Fixed: Only set height (vertical spacing)
+  return SizedBox(height: size);
+}
+
+Widget buildTextButton(Map<String, dynamic> json) {
+  // Create text style
+  TextStyle textStyle = TextStyle(
+    fontSize: (json['fontSize'] as num?)?.toDouble() ?? 16,
+    fontWeight: _fontWeight(json['fontWeight'] ?? 600),
+    color: _color(json['color']) ?? Colors.blue,
+  );
+
+  // Apply Google Fonts if fontFamily is specified
+  if (json['fontFamily'] != null) {
+    final fontFamily = json['fontFamily'] as String;
+    try {
+      textStyle = GoogleFonts.getFont(fontFamily, textStyle: textStyle);
+    } catch (e) {
+      textStyle = textStyle.copyWith(
+        fontFamily: fontFamily,
+        fontFamilyFallback: const ['Georgia', 'serif'],
+      );
+    }
+  }
+
+  final button = TextButton(
+    style: TextButton.styleFrom(
+      padding: _edgeInsets(json['padding']) ??
+          const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      backgroundColor: _color(json['background']),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(
+          (json['radius'] as num?)?.toDouble() ?? 8,
+        ),
+      ),
+    ),
+    onPressed: () {},
+    child: Text(
+      json['label'] ?? '',
+      style: textStyle,
+    ),
+  );
+
+  return button;
+}
+
+/// ============================
+/// New Layout Widgets
+/// ============================
+
+Widget buildIcon(Map<String, dynamic> json) {
+  return Icon(
+    _getIconData(json['name']),
+    size: (json['size'] as num?)?.toDouble() ?? 24,
+    color: _color(json['color']) ?? Colors.white,
+  );
+}
+
+Widget buildSvgIcon(Map<String, dynamic> json) {
+  final size = (json['size'] as num?)?.toDouble() ?? 24;
+  final color = _color(json['color']);
+
+  // Support URL-based SVG
+  if (json['url'] != null) {
+    return SvgPicture.network(
+      json['url'],
+      width: size,
+      height: size,
+      colorFilter: color != null
+          ? ColorFilter.mode(color, BlendMode.srcIn)
+          : null,
+    );
+  }
+
+  // Support path-based SVG
+  if (json['path'] != null) {
+    final colorHex = color != null
+        ? '#${color.r.toInt().toRadixString(16).padLeft(2, '0')}${color.g.toInt().toRadixString(16).padLeft(2, '0')}${color.b.toInt().toRadixString(16).padLeft(2, '0')}'
+        : '#FFFFFF';
+
+    final svgString = '''
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="${json['path']}" fill="$colorHex" />
+      </svg>
+    ''';
+
+    return SvgPicture.string(
+      svgString,
+      width: size,
+      height: size,
+    );
+  }
+
+  // Fallback to empty container
+  return SizedBox(width: size, height: size);
+}
+
+Widget buildStack(Map<String, dynamic> json) {
+  return Stack(fit: StackFit.expand, children: buildChildren(json['children']));
+}
+
+Widget buildPositioned(Map<String, dynamic> json) {
+  return Positioned(
+    top: (json['top'] as num?)?.toDouble(),
+    bottom: (json['bottom'] as num?)?.toDouble(),
+    left: (json['left'] as num?)?.toDouble(),
+    right: (json['right'] as num?)?.toDouble(),
+    child: buildWidget(json['child']),
+  );
+}
+
+Widget buildContainer(Map<String, dynamic> json) {
+  return Container(
+    padding: _edgeInsets(json['padding']),
+    margin: _edgeInsets(json['margin']),
+    width: (json['width'] as num?)?.toDouble(),
+    height: (json['height'] as num?)?.toDouble(),
+    decoration: BoxDecoration(
+      color: _color(json['background']),
+      borderRadius: _borderRadius(json['radius']),
+      border:
+          json['borderColor'] != null
+              ? Border.all(color: _color(json['borderColor'])!, width: 1)
+              : null,
+    ),
+    child: json['child'] != null ? buildWidget(json['child']) : null,
+  );
+}
+
+Widget buildColumn(Map<String, dynamic> json) {
+  final gap = (json['gap'] as num?)?.toDouble() ?? 0;
+  return Column(
+    crossAxisAlignment:
+        _alignment(json['alignment']) ?? CrossAxisAlignment.start,
+    mainAxisAlignment:
+        _mainAlignment(json['mainAlignment']) ?? MainAxisAlignment.start,
+    mainAxisSize: json['shrink'] == true ? MainAxisSize.min : MainAxisSize.max,
+    children: gap > 0
+        ? buildChildrenWithGap(json['children'], gap, horizontal: false)
+        : buildChildren(json['children']),
+  );
+}
+
+/// ============================
+/// Charts & Graphics
+/// ============================
+
+Widget buildProgressRing(Map<String, dynamic> json) {
+  return ProgressRing(value: (json['value'] ?? 0.0).toDouble());
+}
+
+class ProgressRing extends StatelessWidget {
+  final double value;
+
+  const ProgressRing({super.key, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: CustomPaint(painter: _RingPainter(value)),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  final double value;
+
+  _RingPainter(this.value);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = 4.0;
+    final center = size.center(Offset.zero);
+    final radius = (size.width - stroke) / 2;
+
+    final bg =
+        Paint()
+          ..color = Colors.grey.withValues(alpha: 0.2)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke;
+
+    final fg =
+        Paint()
+          ..color = const Color(0xFF5B6CFF)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = stroke;
+
+    canvas.drawCircle(center, radius, bg);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -1.57,
+      6.28 * value.clamp(0.0, 1.0),
+      false,
+      fg,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+
+/// ============================
+/// Utils
+/// ============================
 
 Color? _color(dynamic value) {
-  if (value == null) return null;
   if (value is int) return Color(value);
-  if (value is String && value.startsWith("#")) {
-    return Color(int.parse(value.substring(1), radix: 16) + 0xFF000000);
+  if (value is String && value.startsWith('#')) {
+    return Color(int.parse(value.replaceFirst('#', '0xff')));
   }
   return null;
 }
 
-double? _toDouble(dynamic v) {
-  if (v is num) return v.toDouble();
+CrossAxisAlignment? _alignment(String? value) {
+  switch (value) {
+    case 'center':
+      return CrossAxisAlignment.center;
+    case 'end':
+      return CrossAxisAlignment.end;
+    case 'stretch':
+      return CrossAxisAlignment.stretch;
+    case 'start':
+      return CrossAxisAlignment.start;
+  }
   return null;
 }
 
-List<BoxShadow> _softShadow() {
-  return [
-    BoxShadow(
-      color: Colors.black.withValues(alpha: 0.08),
-      blurRadius: 24,
-      offset: const Offset(0, 12),
-    ),
-  ];
+MainAxisAlignment? _mainAlignment(String? value) {
+  switch (value) {
+    case 'center':
+      return MainAxisAlignment.center;
+    case 'spaceBetween':
+      return MainAxisAlignment.spaceBetween;
+    case 'end':
+      return MainAxisAlignment.end;
+  }
+  return null;
+}
+
+TextAlign? _textAlign(String? value) {
+  switch (value) {
+    case 'center':
+      return TextAlign.center;
+    case 'right':
+      return TextAlign.right;
+  }
+  return TextAlign.left;
 }
 
 FontWeight _fontWeight(dynamic value) {
-  switch (value) {
-    case "bold":
-      return FontWeight.w600;
-    case "medium":
-      return FontWeight.w500;
-    default:
-      return FontWeight.normal;
+  if (value is String) {
+    switch (value.toLowerCase()) {
+      case 'bold':
+        return FontWeight.bold;
+      case 'medium':
+        return FontWeight.w500;
+      case 'normal':
+        return FontWeight.normal;
+      case 'light':
+        return FontWeight.w300;
+      default:
+        return FontWeight.normal;
+    }
   }
+  // Handle numeric values (100, 200, 300, 400, 500, 600, 700, 800, 900)
+  final weight = (value as num).toInt();
+  final index = (weight ~/ 100) - 1; // 100->0, 200->1, 600->5, etc.
+  return FontWeight.values[index.clamp(0, 8)];
 }
 
-TextAlign _textAlign(dynamic value) {
-  switch (value) {
-    case "center":
-      return TextAlign.center;
-    case "right":
-      return TextAlign.right;
-    default:
-      return TextAlign.left;
-  }
-}
-
-MainAxisAlignment _mainAxis(dynamic value) {
-  switch (value) {
-    case "center":
-      return MainAxisAlignment.center;
-    case "spaceBetween":
-      return MainAxisAlignment.spaceBetween;
-    default:
-      return MainAxisAlignment.start;
-  }
-}
-
-CrossAxisAlignment _crossAxis(dynamic value) {
-  switch (value) {
-    case "center":
-      return CrossAxisAlignment.center;
-    default:
-      return CrossAxisAlignment.start;
-  }
-}
-
-Alignment _alignment(dynamic value) {
-  if (value == "center") return Alignment.center;
-  return Alignment.topLeft;
-}
-
-BoxFit _boxFit(dynamic value) {
-  switch (value) {
-    case "cover":
-      return BoxFit.cover;
-    case "contain":
-      return BoxFit.contain;
-    default:
-      return BoxFit.fill;
-  }
-}
-
-Gradient? _gradient(dynamic value) {
-  if (value is! List || value.length < 2) return null;
-  return LinearGradient(
-    colors: value.map((c) => _color(c)).whereType<Color>().toList(),
-  );
-}
-
-IconData _icon(String? name) {
+IconData _getIconData(String? name) {
   switch (name) {
-    case "heart":
-      return Icons.favorite;
-    case "search":
-      return Icons.search;
-    case "user":
+    case 'arrowBack':
+      return Icons.arrow_back_ios;
+    case 'person':
+      return Icons.person_outline;
+    case 'personSimple':
       return Icons.person;
-    case "settings":
-      return Icons.settings;
+    case 'accountCircle':
+      return Icons.account_circle_outlined;
+    case 'menu':
+      return Icons.menu;
+    case 'close':
+      return Icons.close;
+    case 'search':
+      return Icons.search;
+    case 'cart':
+      return Icons.shopping_cart_outlined;
+    case 'heart':
+      return Icons.favorite_border;
+    case 'star':
+      return Icons.star_border;
+    case 'home':
+      return Icons.home_outlined;
+    case 'settings':
+      return Icons.settings_outlined;
     default:
       return Icons.circle;
   }
 }
 
-/// ----------------------------
-/// Custom Painters (V2)
-/// ----------------------------
-
-class _ProgressRingPainter extends CustomPainter {
-  final double value;
-  final Color backgroundColor;
-  final Color foregroundColor;
-  final double thickness;
-
-  _ProgressRingPainter({
-    required this.value,
-    required this.backgroundColor,
-    required this.foregroundColor,
-    required this.thickness,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (size.width - thickness) / 2;
-
-    // Background circle
-    final bgPaint = Paint()
-      ..color = backgroundColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = thickness
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawCircle(center, radius, bgPaint);
-
-    // Foreground arc
-    final fgPaint = Paint()
-      ..color = foregroundColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = thickness
-      ..strokeCap = StrokeCap.round;
-
-    final sweepAngle = 2 * math.pi * value;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      sweepAngle,
-      false,
-      fgPaint,
+EdgeInsets? _edgeInsets(dynamic value) {
+  if (value == null) return null;
+  if (value is num) return EdgeInsets.all(value.toDouble());
+  if (value is Map) {
+    return EdgeInsets.only(
+      top: (value['top'] as num?)?.toDouble() ?? 0,
+      bottom: (value['bottom'] as num?)?.toDouble() ?? 0,
+      left: (value['left'] as num?)?.toDouble() ?? 0,
+      right: (value['right'] as num?)?.toDouble() ?? 0,
     );
   }
-
-  @override
-  bool shouldRepaint(_ProgressRingPainter oldDelegate) =>
-      value != oldDelegate.value ||
-      backgroundColor != oldDelegate.backgroundColor ||
-      foregroundColor != oldDelegate.foregroundColor;
+  return null;
 }
 
-class _LineChartPainter extends CustomPainter {
-  final List<double> values;
-  final Color strokeColor;
-  final List<Color> fillColors;
-  final bool smooth;
-
-  _LineChartPainter({
-    required this.values,
-    required this.strokeColor,
-    required this.fillColors,
-    required this.smooth,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (values.isEmpty) return;
-
-    final max = values.reduce(math.max);
-    final min = values.reduce(math.min);
-    final range = max - min;
-    if (range == 0) return;
-
-    final stepX = size.width / (values.length - 1);
-
-    // Build path
-    final path = Path();
-    final fillPath = Path();
-
-    for (var i = 0; i < values.length; i++) {
-      final x = i * stepX;
-      final y = size.height - ((values[i] - min) / range) * size.height;
-
-      if (i == 0) {
-        path.moveTo(x, y);
-        fillPath.moveTo(x, size.height);
-        fillPath.lineTo(x, y);
-      } else {
-        if (smooth && i > 0) {
-          final prevX = (i - 1) * stepX;
-          final prevY = size.height - ((values[i - 1] - min) / range) * size.height;
-          final cpX = (prevX + x) / 2;
-
-          path.cubicTo(cpX, prevY, cpX, y, x, y);
-          fillPath.cubicTo(cpX, prevY, cpX, y, x, y);
-        } else {
-          path.lineTo(x, y);
-          fillPath.lineTo(x, y);
-        }
-      }
-    }
-
-    // Fill gradient
-    fillPath.lineTo(size.width, size.height);
-    fillPath.close();
-
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: fillColors,
-      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
-
-    canvas.drawPath(fillPath, fillPaint);
-
-    // Stroke
-    final strokePaint = Paint()
-      ..color = strokeColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    canvas.drawPath(path, strokePaint);
-  }
-
-  @override
-  bool shouldRepaint(_LineChartPainter oldDelegate) =>
-      values != oldDelegate.values || strokeColor != oldDelegate.strokeColor;
+BorderRadius? _borderRadius(dynamic value) {
+  if (value == null) return null;
+  if (value is num) return BorderRadius.circular(value.toDouble());
+  return null;
 }
 
-class _BarChartPainter extends CustomPainter {
-  final List<double> values;
-  final Color barColor;
-  final double cornerRadius;
-
-  _BarChartPainter({
-    required this.values,
-    required this.barColor,
-    required this.cornerRadius,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (values.isEmpty) return;
-
-    final max = values.reduce(math.max);
-    if (max == 0) return;
-
-    final barWidth = (size.width / values.length) * 0.6;
-    final spacing = (size.width / values.length) * 0.4;
-
-    for (var i = 0; i < values.length; i++) {
-      final x = (i * (barWidth + spacing)) + spacing / 2;
-      final barHeight = (values[i] / max) * size.height;
-      final y = size.height - barHeight;
-
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(x, y, barWidth, barHeight),
-        Radius.circular(cornerRadius),
-      );
-
-      final paint = Paint()
-        ..color = barColor
-        ..style = PaintingStyle.fill;
-
-      canvas.drawRRect(rect, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BarChartPainter oldDelegate) =>
-      values != oldDelegate.values || barColor != oldDelegate.barColor;
+Widget _error(String message) {
+  return Container(
+    padding: const EdgeInsets.all(12),
+    color: Colors.red.withValues(alpha: 0.1),
+    child: Text(message, style: const TextStyle(color: Colors.red)),
+  );
 }
