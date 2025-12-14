@@ -1,0 +1,10 @@
+{
+  "_comment": "IMPORTANT: Design specs MUST be stored as JSON strings, not nested objects",
+  "_comment_reason": "Firebase returns LinkedMap which causes type errors. Storing as strings allows proper parsing with jsonDecode()",
+
+  "design_specs": {
+    "user_id": {
+      "spec_123": "{\"type\":\"Scaffold\",\"appBar\":{\"type\":\"AppBar\",\"title\":{\"type\":\"Text\",\"value\":\"Avid Preview - Realtime!\"}},\"body\":{\"type\":\"Container\",\"padding\":16,\"child\":{\"type\":\"Column\",\"children\":[{\"type\":\"Text\",\"value\":\"Welcome to your AI-generated app\",\"style\":{\"fontSize\":20,\"fontWeight\":\"bold\"}},{\"type\":\"Container\",\"padding\":12,\"child\":{\"type\":\"Text\",\"value\":\"This UI is rendered entirely from JSON using Firebase Realtime Database.\"}},{\"type\":\"Container\",\"padding\":12,\"child\":{\"type\":\"Row\",\"children\":[{\"type\":\"Container\",\"padding\":8,\"child\":{\"type\":\"Text\",\"value\":\"• Realtime updates\"}},{\"type\":\"Container\",\"padding\":8,\"child\":{\"type\":\"Text\",\"value\":\"• No polling\"}},{\"type\":\"Container\",\"padding\":8,\"child\":{\"type\":\"Text\",\"value\":\"• Firebase powered\"}}]}},{\"type\":\"Container\",\"padding\":16,\"child\":{\"type\":\"Text\",\"value\":\"Update the Firebase database to see instant UI changes!\"}}]}}}"
+    }
+  }
+}
